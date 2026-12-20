@@ -76,12 +76,12 @@ NOTEBOOK_RESULTS = pd.DataFrame(
     [
         ["NB", "K-Fold", 0.41, 0.96, 0.14, 0.35, 0.52, 0.80, 0.66],
         ["NB", "Repeated Holdout", 0.42, 0.96, 0.16, 0.36, 0.52, 0.80, 0.66],
-        ["NB+SMOTE", "K-Fold", 0.41, 0.96, 0.15, 0.35, 0.52, 0.79, 0.67],
-        ["NB+SMOTE", "Repeated Holdout", 0.42, 0.95, 0.16, 0.36, 0.52, 0.80, 0.67],
+        ["NB+SMOTE-NC", "K-Fold", 0.41, 0.96, 0.15, 0.35, 0.52, 0.79, 0.67],
+        ["NB+SMOTE-NC", "Repeated Holdout", 0.42, 0.95, 0.16, 0.36, 0.52, 0.80, 0.67],
         ["RF", "K-Fold", 0.90, 0.80, 0.94, 0.87, 0.84, 0.95, 0.93],
         ["RF", "Repeated Holdout", 0.90, 0.81, 0.95, 0.88, 0.84, 0.95, 0.93],
-        ["RF+SMOTE", "K-Fold", 0.90, 0.83, 0.93, 0.85, 0.84, 0.95, 0.93],
-        ["RF+SMOTE", "Repeated Holdout", 0.90, 0.83, 0.93, 0.85, 0.84, 0.95, 0.93],
+        ["RF+SMOTE-NC", "K-Fold", 0.90, 0.83, 0.93, 0.85, 0.84, 0.95, 0.93],
+        ["RF+SMOTE-NC", "Repeated Holdout", 0.90, 0.83, 0.93, 0.85, 0.84, 0.95, 0.93],
     ],
     columns=["Model", "Metode", "Accuracy", "Sensitivity", "Specificity",
              "Precision", "F1", "AUC", "PR-AUC"],
@@ -349,24 +349,49 @@ def gauge_html(prob: float, level: str, color: str) -> None:
 
 
 def style_fig(fig: go.Figure, title: str | None = None, height: int = 400) -> go.Figure:
-    """Gaya grafik yang lembut: sudut membulat, garis halus, grid tipis."""
+    """Gaya grafik lembut: sudut membulat, garis halus, grid tipis, legenda di bawah judul."""
+    is_pie = any(t.type == "pie" for t in fig.data)
+    named = [t for t in fig.data if getattr(t, "name", None) and t.showlegend is not False]
+    legend_on = (len(named) > 1) and not is_pie
     fig.update_layout(
-        title=dict(text=title, x=0.02, font=dict(family=FONT_HEAD, size=18, color=BURGUNDY)) if title else None,
+        title=dict(text=title, x=0.02, y=0.98, yref="container", yanchor="top", pad=dict(t=14),
+                   font=dict(family=FONT_HEAD, size=18, color=BURGUNDY)) if title else None,
         font=dict(family=FONT_BODY, color=CHARCOAL, size=13),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        colorway=PALETTE, height=height, margin=dict(l=20, r=20, t=64 if title else 20, b=24),
-        legend=dict(orientation="h", x=0, y=-0.12, yanchor="top"),
+        colorway=PALETTE, height=height,
+        margin=dict(l=24, r=24, t=(104 if legend_on else 70) if title else 24, b=28),
+        showlegend=legend_on,
+        legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom",
+                    font=dict(size=13), itemsizing="constant"),
         hoverlabel=dict(font_family=FONT_BODY, bgcolor="#fff", bordercolor="#EADFC9"),
         bargap=0.38, bargroupgap=0.08,
     )
-    fig.update_xaxes(showgrid=False, zeroline=False, showline=False, ticks="", automargin=True)
-    fig.update_yaxes(gridcolor="#F1EADC", gridwidth=1, zeroline=False, showline=False, ticks="", automargin=True)
+    fig.update_xaxes(showgrid=False, zeroline=False, showline=False, ticks="", automargin=True,
+                     title_standoff=12, ticklabelstandoff=10)
+    fig.update_yaxes(gridcolor="#F1EADC", gridwidth=1, zeroline=False, showline=False, ticks="",
+                     automargin=True, title_standoff=22, ticklabelstandoff=10)
     fig.update_traces(marker_cornerradius=10, selector=dict(type="bar"))
     for t in fig.data:
         if t.type == "scatter" and t.mode and "lines" in t.mode:
             t.update(line=dict(shape="spline", smoothing=1.1, width=3))
             if t.mode and "markers" in t.mode:
                 t.update(marker=dict(size=8, line=dict(color="#fff", width=2)))
+    return fig
+
+
+def style_pie(fig: go.Figure) -> go.Figure:
+    """Pie/donut: tanpa tulisan di irisan; keterangan berupa legenda titik di bawah, mis. 'Canceled (11.885)'."""
+    pie = fig.data[0]
+    vals = np.asarray(pie.values, dtype=float)
+    names = [f"{lab} ({int(v):,})".replace(",", ".") for lab, v in zip(pie.labels, vals)]
+    pie.labels = names
+    pie.textinfo = "none"
+    pie.hovertemplate = "%{label}<br>%{percent}<extra></extra>"
+    fig.update_layout(
+        showlegend=True, margin=dict(l=24, r=24, t=70, b=76),
+        legend=dict(orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top",
+                    font=dict(size=15), itemsizing="constant", tracegroupgap=30),
+    )
     return fig
 
 
@@ -422,22 +447,12 @@ def with_spin(fig: go.Figure, steps: int = 36) -> go.Figure:
 
 
 def show(fig: go.Figure, key: str | None = None) -> None:
-    """Render grafik Plotly dalam kartu lembut. Animasi berjalan otomatis ketika grafik terlihat."""
-    import uuid
-    div_id = "p" + uuid.uuid4().hex[:10]
-    animated = bool(fig.frames)
-    post = None
-    if animated:
-        post = """
-        var gd = document.getElementById('{plot_id}');
-        var run = function(){ Plotly.Plots.resize(gd); Plotly.animate(gd, null, {frame:{duration:38, redraw:true},
-                 transition:{duration:30, easing:'cubic-out'}, fromcurrent:false, mode:'immediate'}); };
-        var io = new IntersectionObserver(function(es){ es.forEach(function(e){
-            if (e.isIntersecting){ io.disconnect(); setTimeout(run, 200); } }); }, {threshold:0.2});
-        io.observe(gd);"""
-    inner = fig.to_html(full_html=False, include_plotlyjs="cdn", auto_play=False, div_id=div_id,
-                        post_script=post, default_width="100%", default_height=f"{fig.layout.height}px",
-                        config={"displayModeBar": False, "responsive": True})
+    """Render grafik Plotly dalam kartu lembut.
+    Grafik baru digambar setelah iframe terlihat (mis. tab dibuka) dan font sudah termuat,
+    lalu animasi berjalan otomatis."""
+    from plotly.offline import get_plotlyjs_version
+    height = int(fig.layout.height or 400)
+    payload = fig.to_json().replace("</", "<\\/")
     doc = f"""<!doctype html><html><head><meta charset="utf-8">
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
     <style>
@@ -447,9 +462,38 @@ def show(fig: go.Figure, key: str | None = None) -> None:
                box-shadow:0 12px 32px rgba(116,24,45,.09); animation:in .9s cubic-bezier(.2,.7,.2,1) both;
                transition:box-shadow .35s ease, transform .35s ease; }}
       .card:hover {{ box-shadow:0 18px 42px rgba(116,24,45,.15); transform:translateY(-3px); }}
+      #gd {{ width:100%; height:{height}px; }}
       @keyframes in {{ from {{opacity:0; transform:translateY(18px);}} to {{opacity:1; transform:none;}} }}
-    </style></head><body><div class="card">{inner}</div></body></html>"""
-    render_html(doc, int(fig.layout.height) + 50)
+    </style></head>
+    <body><div class="card" id="wrap"><div id="gd"></div></div>
+    <script src="https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"></script>
+    <script>
+    (function() {{
+      var FIG = {payload};
+      var wrap = document.getElementById('wrap'), gd = document.getElementById('gd');
+      var fonts = Promise.race([
+        Promise.all([document.fonts.load('13px "DM Sans"'), document.fonts.load('600 18px "Playfair Display"')]),
+        new Promise(function(r) {{ setTimeout(r, 1800); }})
+      ]).catch(function() {{}});
+      function draw() {{
+        Plotly.newPlot(gd, FIG.data, FIG.layout, {{displayModeBar:false, responsive:true}}).then(function() {{
+          if (!(FIG.frames && FIG.frames.length)) return;
+          return Plotly.addFrames(gd, FIG.frames).then(function() {{
+            return Plotly.animate(gd, null, {{frame:{{duration:38, redraw:true}},
+              transition:{{duration:30, easing:'cubic-out'}}, fromcurrent:false, mode:'immediate'}});
+          }});
+        }});
+      }}
+      var started = false;
+      var io = new IntersectionObserver(function(es) {{
+        es.forEach(function(e) {{
+          if (!started && e.isIntersecting && wrap.clientWidth > 0) {{ started = true; io.disconnect(); fonts.then(draw); }}
+        }});
+      }}, {{threshold: 0.15}});
+      io.observe(wrap);
+    }})();
+    </script></body></html>"""
+    render_html(doc, height + 50)
 
 
 def soft_table(frame: pd.DataFrame, fmt: dict, cols: list[str]):
@@ -636,18 +680,18 @@ if page.endswith("Beranda"):
              icon="🧾", sub=f"{rupiah_like(lost)} unit data"),
     ])
 
-    c1, c2 = st.columns([1, 1.5])
+    c1, c2 = st.columns([1.2, 1.4])
     with c1:
         counts = df["booking_status"].value_counts().reindex(["Canceled", "Not_Canceled"])
         fig = go.Figure(go.Pie(
             labels=counts.index, values=counts.values, hole=0.58, sort=False,
             marker=dict(colors=[STATUS_COLOR[s] for s in counts.index], line=dict(color="#fff", width=3)),
-            pull=[0.06, 0], textinfo="percent+label", textfont=dict(color="#fff", size=13),
-            rotation=90,
+            pull=[0.06, 0], rotation=90,
         ))
         fig.add_annotation(text=f"<b>{n_all:,}</b><br>reservasi".replace(",", "."), showarrow=False,
                            font=dict(family=FONT_HEAD, size=20, color=C_BUR))
-        style_fig(fig, "Distribusi Status Reservasi", 400).update_layout(showlegend=False)
+        style_fig(fig, "Distribusi Status Reservasi", 420)
+        style_pie(fig)
         with_spin(fig)
         show(fig, "home_pie")
     with c2:
@@ -719,11 +763,13 @@ elif page.endswith("Eksplorasi Data"):
             show(fig, "seg_prop")
         with c4:
             ct = pd.crosstab(df["room_type_reserved"], df["booking_status"])
+            room_labels = [str(i).replace("Room_Type ", "Tipe ") for i in ct.index]
             fig = go.Figure()
             for s in ["Canceled", "Not_Canceled"]:
-                fig.add_trace(go.Bar(x=ct.index, y=ct[s], name=s, marker_color=STATUS_COLOR[s]))
+                fig.add_trace(go.Bar(x=room_labels, y=ct[s], name=s, marker_color=STATUS_COLOR[s]))
             fig.update_layout(barmode="group")
-            style_fig(fig, "Status Booking per Tipe Kamar", 380)
+            style_fig(fig, "Status Booking per Tipe Kamar", 400)
+            fig.update_xaxes(tickangle=0, title="Tipe kamar"); fig.update_yaxes(title="Jumlah reservasi")
             with_play(fig, "bar")
             show(fig, "room_status")
 
@@ -734,7 +780,7 @@ elif page.endswith("Eksplorasi Data"):
             fig = go.Figure(go.Bar(x=sr.index.astype(str), y=sr.values, marker_color=C_BUR,
                                    text=[f"{v:.1f}%" for v in sr.values], textposition="outside"))
             style_fig(fig, "Cancellation Rate menurut Jumlah Special Requests", 380)
-            fig.update_xaxes(title="Jumlah special requests"); fig.update_yaxes(title="Cancellation rate (%)")
+            fig.update_xaxes(title="Jumlah special requests", type="category"); fig.update_yaxes(title="Cancellation rate (%)")
             with_play(fig, "bar")
             show(fig, "special")
         with c2:
@@ -753,15 +799,16 @@ elif page.endswith("Eksplorasi Data"):
                                    marker_color=C_BUR, text=[f"{v * 100:.1f}%" for v in pr["mean"]],
                                    textposition="outside"))
             style_fig(fig, "Cancellation Rate menurut Riwayat Pembatalan", 380)
-            fig.update_xaxes(title="Jumlah previous cancellations")
+            fig.update_xaxes(title="Jumlah previous cancellations", type="category")
             with_play(fig, "bar")
             show(fig, "prevc")
         with c4:
             comp = pd.Series({"Adults": df["no_of_adults"].sum(), "Children": df["no_of_children"].sum()})
             fig = go.Figure(go.Pie(labels=comp.index, values=comp.values, hole=0.55,
                                    marker=dict(colors=[C_GRN, C_GOLD], line=dict(color="#fff", width=3)),
-                                   textinfo="percent+label"))
-            style_fig(fig, "Komposisi Adults dan Children", 380).update_layout(showlegend=False)
+                                   sort=False, rotation=90))
+            style_fig(fig, "Komposisi Adults dan Children", 420)
+            style_pie(fig)
             with_spin(fig)
             show(fig, "comp")
 
@@ -782,6 +829,7 @@ elif page.endswith("Eksplorasi Data"):
                                            marker_color=STATUS_COLOR[s], opacity=0.75, nbinsx=30))
             fig.update_layout(barmode="overlay")
             style_fig(fig, "Distribusi Lead Time vs Status Booking", 400)
+            fig.update_xaxes(title="Lead time (hari)"); fig.update_yaxes(title="Jumlah reservasi")
             show(fig, "lead_hist")
         c3, c4 = st.columns(2)
         with c3:
@@ -890,7 +938,8 @@ elif page.endswith("Performa Model"):
                                    text=cm, texttemplate="<b>%{text}</b>", textfont=dict(size=20),
                                    showscale=False, xgap=6, ygap=6))
         style_fig(fig, "Confusion Matrix (threshold 0.50)", 400)
-        fig.update_xaxes(title="Prediksi"); fig.update_yaxes(title="Aktual", autorange="reversed")
+        fig.update_xaxes(title=dict(text="Prediksi", standoff=16))
+        fig.update_yaxes(title=dict(text="Aktual", standoff=34), autorange="reversed")
         show(fig, "cm")
     with c2:
         fig = go.Figure()
@@ -902,6 +951,8 @@ elif page.endswith("Performa Model"):
         style_fig(fig, f"Kurva ROC (AUC = {m['AUC']:.3f})", 400)
         fig.update_xaxes(title="False Positive Rate"); fig.update_yaxes(title="True Positive Rate")
         with_play(fig, "line")
+        fig.update_xaxes(range=[-0.02, 1.02], tickvals=[0, 0.25, 0.5, 0.75, 1])
+        fig.update_yaxes(range=[0, 1.04], tickvals=[0, 0.25, 0.5, 0.75, 1])
         show(fig, "roc")
 
     section("Faktor Penentu Pembatalan")
